@@ -2,64 +2,36 @@ package sandbox
 
 import (
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
-const (
-	CAP_AUDIT_CONTROL   = 30
-	CAP_AUDIT_READ      = 31
-	CAP_AUDIT_WRITE     = 29
-	CAP_BLOCK_SUSPEND   = 36
-	CAP_DAC_READ_SEARCH = 28
-	CAP_FSETID          = 43
-	CAP_IPC_LOCK        = 14
-	CAP_MAC_ADMIN       = 32
-	CAP_MAC_OVERRIDE    = 33
-	CAP_MKNOD           = 27
-	CAP_SETFCAP         = 31
-	CAP_SYSLOG          = 34
-	CAP_SYS_ADMIN       = 21
-	CAP_SYS_BOOT        = 22
-	CAP_SYS_MODULE      = 16
-	CAP_SYS_NICE        = 23
-	CAP_SYS_RAWIO       = 17
-	CAP_SYS_RESOURCE    = 24
-	CAP_SYS_TIME        = 25
-	CAP_WAKE_ALARM      = 35
-)
-
-func DropCapabilities() error {
-	dropCaps := []int{
-		CAP_AUDIT_CONTROL,
-		CAP_AUDIT_READ,
-		CAP_AUDIT_WRITE,
-		CAP_BLOCK_SUSPEND,
-		CAP_DAC_READ_SEARCH,
-		CAP_FSETID,
-		CAP_IPC_LOCK,
-		CAP_MAC_ADMIN,
-		CAP_MAC_OVERRIDE,
-		CAP_MKNOD,
-		CAP_SETFCAP,
-		CAP_SYSLOG,
-		CAP_SYS_ADMIN,
-		CAP_SYS_BOOT,
-		CAP_SYS_MODULE,
-		CAP_SYS_NICE,
-		CAP_SYS_RAWIO,
-		CAP_SYS_RESOURCE,
-		CAP_SYS_TIME,
-		CAP_WAKE_ALARM,
+func maxCapability() int {
+	data, err := os.ReadFile("/proc/sys/kernel/cap_last_cap")
+	if err != nil {
+		return 63
 	}
 
-	for _, cap := range dropCaps {
-		if err := unix.Prctl(23, uintptr(cap), 0, 0, 0); err != nil {
+	v, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || v < 0 {
+		return 63
+	}
+
+	return v
+}
+
+func DropCapabilities() error {
+	for cap := 0; cap <= maxCapability(); cap++ {
+		err := unix.Prctl(unix.PR_CAPBSET_DROP, uintptr(cap), 0, 0, 0)
+		if err != nil && err != unix.EPERM && err != unix.EINVAL {
 			return fmt.Errorf("prctl drop cap %d: %v", cap, err)
 		}
 	}
 
-	if err := unix.Prctl(38, 1, 0, 0, 0); err != nil {
+	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("prctl no new privs: %v", err)
 	}
 
